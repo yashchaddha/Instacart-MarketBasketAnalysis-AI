@@ -49,3 +49,12 @@ frontend/*.log
 *.swp
 *~
 
+# ML Models and Embeddings
+backend/models/
+models/
+*.safetensors
+*.bin
+*.onnx
+*.pt
+*.pth
+
