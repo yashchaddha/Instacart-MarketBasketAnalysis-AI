@@ -1,22 +1,24 @@
 """Semantic search tool for vector RAG."""
 import logging
 from typing import Dict, Any, List, Optional
-from app.services.embedding_service import embedding_service
+import psycopg2
+from sentence_transformers import SentenceTransformer
 from app.models.schemas import ToolResult
 from app.database import db_manager
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 
 class SemanticSearchTool:
-    """Tool for semantic product search using embeddings."""
+    """Tool for semantic product search using PostgreSQL pgvector."""
     
     def __init__(self):
-        self.embedding_service = embedding_service
         self.db = db_manager
+        self.model = SentenceTransformer('all-MiniLM-L6-v2')
     
     def search_similar_products(self, query: str, limit: int = 10) -> ToolResult:
-        """Search for semantically similar products.
+        """Search for semantically similar products using PostgreSQL pgvector.
         
         Args:
             query: Natural language search query
@@ -26,15 +28,47 @@ class SemanticSearchTool:
             ToolResult with search results
         """
         try:
-            logger.info(f"Semantic search for: '{query}'")
+            logger.info(f"[SEMANTIC_SEARCH] Searching for: '{query}'")
             
-            # Perform semantic search
-            results = self.embedding_service.search_similar_products(
-                query=query,
-                top_k=limit
-            )
+            # Generate query embedding
+            query_embedding = self.model.encode([query], show_progress_bar=False)[0]
+            embedding_str = "[" + ",".join(map(str, query_embedding)) + "]"
             
-            # Optionally enhance with stats from database
+            # Search using cosine similarity in PostgreSQL
+            conn = psycopg2.connect(settings.DATABASE_URL)
+            cur = conn.cursor()
+            
+            search_query = """
+                SELECT 
+                    pe.product_id,
+                    p.product_name,
+                    p.aisle,
+                    p.department,
+                    1 - (pe.embedding <=> %s::vector) as similarity_score
+                FROM product_embeddings pe
+                JOIN products p ON p.product_id = pe.product_id
+                ORDER BY pe.embedding <=> %s::vector
+                LIMIT %s
+            """
+            
+            cur.execute(search_query, (embedding_str, embedding_str, limit))
+            
+            results = []
+            for row in cur.fetchall():
+                results.append({
+                    "product_id": row[0],
+                    "product_name": row[1],
+                    "aisle": row[2],
+                    "department": row[3],
+                    "similarity_score": round(row[4], 4) if row[4] else 0
+                })
+            
+            cur.close()
+            conn.close()
+            
+            logger.info(f"[SEMANTIC_SEARCH] Found {len(results)} similar products")
+            
+            # Enhance with purchase statistics
             enhanced_results = self._enhance_with_stats(results)
             
             return ToolResult(
@@ -43,13 +77,13 @@ class SemanticSearchTool:
                 data=enhanced_results,
                 metadata={
                     "query": query,
-                    "result_count": len(results),
+                    "result_count": len(enhanced_results),
                     "search_type": "semantic"
                 }
             )
             
         except Exception as e:
-            logger.error(f"Semantic search failed: {e}")
+            logger.error(f"[SEMANTIC_SEARCH] Search failed: {e}")
             return ToolResult(
                 tool_name="semantic_search_tool",
                 success=False,
@@ -68,12 +102,45 @@ class SemanticSearchTool:
             ToolResult with category products
         """
         try:
-            logger.info(f"Category search for: '{category}'")
+            logger.info(f"[SEMANTIC_SEARCH] Category search for: '{category}'")
             
-            results = self.embedding_service.search_by_category(
-                category=category,
-                top_k=limit
-            )
+            # Generate category embedding
+            query_embedding = self.model.encode([category], show_progress_bar=False)[0]
+            embedding_str = "[" + ",".join(map(str, query_embedding)) + "]"
+            
+            # Search using similarity
+            conn = psycopg2.connect(settings.DATABASE_URL)
+            cur = conn.cursor()
+            
+            search_query = """
+                SELECT 
+                    pe.product_id,
+                    p.product_name,
+                    p.aisle,
+                    p.department,
+                    1 - (pe.embedding <=> %s::vector) as similarity_score
+                FROM product_embeddings pe
+                JOIN products p ON p.product_id = pe.product_id
+                ORDER BY pe.embedding <=> %s::vector
+                LIMIT %s
+            """
+            
+            cur.execute(search_query, (embedding_str, embedding_str, limit))
+            
+            results = []
+            for row in cur.fetchall():
+                results.append({
+                    "product_id": row[0],
+                    "product_name": row[1],
+                    "aisle": row[2],
+                    "department": row[3],
+                    "similarity_score": round(row[4], 4) if row[4] else 0
+                })
+            
+            cur.close()
+            conn.close()
+            
+            logger.info(f"[SEMANTIC_SEARCH] Found {len(results)} products in category")
             
             enhanced_results = self._enhance_with_stats(results)
             
@@ -83,13 +150,13 @@ class SemanticSearchTool:
                 data=enhanced_results,
                 metadata={
                     "category": category,
-                    "result_count": len(results),
+                    "result_count": len(enhanced_results),
                     "search_type": "category"
                 }
             )
             
         except Exception as e:
-            logger.error(f"Category search failed: {e}")
+            logger.error(f"[SEMANTIC_SEARCH] Category search failed: {e}")
             return ToolResult(
                 tool_name="semantic_search_tool",
                 success=False,
@@ -180,7 +247,25 @@ class SemanticSearchTool:
             ToolResult with vector store statistics
         """
         try:
-            stats = self.embedding_service.get_collection_stats()
+            conn = psycopg2.connect(settings.DATABASE_URL)
+            cur = conn.cursor()
+            
+            # Get count of embeddings
+            cur.execute("SELECT COUNT(*) FROM product_embeddings")
+            count = cur.fetchone()[0]
+            
+            # Get sample of departments
+            cur.execute("SELECT DISTINCT department FROM product_embeddings LIMIT 10")
+            departments = [row[0] for row in cur.fetchall()]
+            
+            cur.close()
+            conn.close()
+            
+            stats = {
+                "total_products": count,
+                "departments": departments,
+                "status": "ready" if count > 0 else "empty"
+            }
             
             return ToolResult(
                 tool_name="semantic_search_tool",
@@ -189,7 +274,7 @@ class SemanticSearchTool:
                 metadata={"info_type": "vector_store_stats"}
             )
         except Exception as e:
-            logger.error(f"Failed to get stats: {e}")
+            logger.error(f"[SEMANTIC_SEARCH] Failed to get stats: {e}")
             return ToolResult(
                 tool_name="semantic_search_tool",
                 success=False,

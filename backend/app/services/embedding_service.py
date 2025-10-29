@@ -6,7 +6,7 @@ from pathlib import Path
 
 from langchain_openai import OpenAIEmbeddings
 from langchain_chroma import Chroma
-from langchain.schema import Document
+from langchain_core.documents import Document
 
 from app.config import settings
 from app.database import db_manager

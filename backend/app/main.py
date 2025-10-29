@@ -52,7 +52,7 @@ app.add_middleware(
 )
 
 # Include routers
-app.include_router(chat_router.router)
+app.include_router(chat_router)
 
 
 @app.get("/", tags=["root"])

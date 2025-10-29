@@ -16,6 +16,7 @@ class AnalysisTool:
     def analyze_purchasing_patterns(self, limit: int = 10) -> ToolResult:
         """Analyze general purchasing patterns."""
         try:
+            logger.info(f"[ANALYSIS_TOOL] Starting purchasing pattern analysis (limit={limit})")
             queries = {
                 "day_of_week": """
                     SELECT 
@@ -59,8 +60,13 @@ class AnalysisTool:
             
             results = {}
             for analysis_type, query in queries.items():
-                results[analysis_type] = self.db.execute_query(query)
+                logger.debug(f"[ANALYSIS_TOOL] Analyzing: {analysis_type}")
+                query_results = self.db.execute_query(query)
+                results[analysis_type] = query_results
+                logger.debug(f"[ANALYSIS_TOOL] {analysis_type} - Retrieved {len(query_results)} rows")
             
+            logger.info(f"[ANALYSIS_TOOL] Pattern analysis completed successfully")
+            logger.info(f"[ANALYSIS_TOOL] Analyzed {len(results)} pattern types")
             return ToolResult(
                 tool_name="analysis_tool",
                 success=True,
@@ -68,7 +74,7 @@ class AnalysisTool:
                 metadata={"analysis_types": list(results.keys())}
             )
         except Exception as e:
-            logger.error(f"Failed to analyze patterns: {e}")
+            logger.error(f"[ANALYSIS_TOOL] Pattern analysis failed: {e}")
             return ToolResult(
                 tool_name="analysis_tool",
                 success=False,
@@ -79,6 +85,7 @@ class AnalysisTool:
     def basket_analysis(self, product_limit: int = 5) -> ToolResult:
         """Perform market basket analysis."""
         try:
+            logger.info(f"[ANALYSIS_TOOL] Starting market basket analysis (limit={product_limit})")
             # Get products frequently bought together
             basket_query = """
                 WITH product_pairs AS (
@@ -107,6 +114,9 @@ class AnalysisTool:
             """.format(limit=product_limit)
             
             results = self.db.execute_query(basket_query)
+            logger.info(f"[ANALYSIS_TOOL] Basket analysis completed - Retrieved {len(results)} product pairs")
+            if len(results) > 0:
+                logger.debug(f"[ANALYSIS_TOOL] Top pair: {results[0] if len(results) > 0 else 'None'}")
             
             return ToolResult(
                 tool_name="analysis_tool",
@@ -115,7 +125,7 @@ class AnalysisTool:
                 metadata={"analysis_type": "market_basket"}
             )
         except Exception as e:
-            logger.error(f"Failed to perform basket analysis: {e}")
+            logger.error(f"[ANALYSIS_TOOL] Basket analysis failed: {e}")
             return ToolResult(
                 tool_name="analysis_tool",
                 success=False,
@@ -126,6 +136,7 @@ class AnalysisTool:
     def analyze_department_performance(self) -> ToolResult:
         """Analyze performance metrics by department."""
         try:
+            logger.info("[ANALYSIS_TOOL] Starting department performance analysis")
             query = """
                 SELECT 
                     p.department,
@@ -141,6 +152,9 @@ class AnalysisTool:
             """
             
             results = self.db.execute_query(query)
+            logger.info(f"[ANALYSIS_TOOL] Department analysis completed - Retrieved {len(results)} departments")
+            if len(results) > 0:
+                logger.debug(f"[ANALYSIS_TOOL] Top department: {results[0] if len(results) > 0 else 'None'}")
             
             return ToolResult(
                 tool_name="analysis_tool",
@@ -149,7 +163,7 @@ class AnalysisTool:
                 metadata={"analysis_type": "department"}
             )
         except Exception as e:
-            logger.error(f"Failed to analyze departments: {e}")
+            logger.error(f"[ANALYSIS_TOOL] Department analysis failed: {e}")
             return ToolResult(
                 tool_name="analysis_tool",
                 success=False,
@@ -160,6 +174,7 @@ class AnalysisTool:
     def analyze_user_behavior(self, sample_size: int = 1000) -> ToolResult:
         """Analyze user purchasing behavior."""
         try:
+            logger.info(f"[ANALYSIS_TOOL] Starting user behavior analysis (sample_size={sample_size})")
             queries = {
                 "order_size_distribution": """
                     SELECT 
@@ -205,8 +220,12 @@ class AnalysisTool:
             
             results = {}
             for analysis_type, query in queries.items():
-                results[analysis_type] = self.db.execute_query(query)
+                logger.debug(f"[ANALYSIS_TOOL] Analyzing user behavior: {analysis_type}")
+                query_results = self.db.execute_query(query)
+                results[analysis_type] = query_results
+                logger.debug(f"[ANALYSIS_TOOL] {analysis_type} - Retrieved {len(query_results)} results")
             
+            logger.info(f"[ANALYSIS_TOOL] User behavior analysis completed successfully")
             return ToolResult(
                 tool_name="analysis_tool",
                 success=True,
@@ -214,7 +233,7 @@ class AnalysisTool:
                 metadata={"analysis_type": "user_behavior"}
             )
         except Exception as e:
-            logger.error(f"Failed to analyze user behavior: {e}")
+            logger.error(f"[ANALYSIS_TOOL] User behavior analysis failed: {e}")
             return ToolResult(
                 tool_name="analysis_tool",
                 success=False,

@@ -76,10 +76,17 @@ class SQLTool:
         """Execute a SQL query and return results."""
         try:
             # Log the query
-            logger.info(f"Executing SQL query: {query[:100]}...")
+            logger.info(f"[SQL_TOOL] Executing query: {query[:100]}...")
+            if params:
+                logger.debug(f"[SQL_TOOL] Query parameters: {params}")
             
             # Execute query
             results = self.db.execute_query(query, params)
+            
+            # Log successful results
+            logger.info(f"[SQL_TOOL] Query succeeded - Retrieved {len(results)} rows")
+            if len(results) > 0:
+                logger.debug(f"[SQL_TOOL] Sample result: {results[0] if len(results) > 0 else 'None'}")
             
             return ToolResult(
                 tool_name="sql_tool",
@@ -91,7 +98,8 @@ class SQLTool:
                 }
             )
         except Exception as e:
-            logger.error(f"SQL query failed: {e}")
+            logger.error(f"[SQL_TOOL] Query failed with error: {e}")
+            logger.error(f"[SQL_TOOL] Failed query: {query[:200]}")
             return ToolResult(
                 tool_name="sql_tool",
                 success=False,
@@ -164,8 +172,12 @@ class SQLTool:
     
     def execute_for_intent(self, intent: str, query: str, params: Optional[Dict] = None) -> ToolResult:
         """Execute query based on intent classification."""
+        logger.info(f"[SQL_TOOL] Executing for intent: {intent}")
+        logger.info(f"[SQL_TOOL] User query: {query}")
         sql_query = self.generate_query_for_intent(intent, query, params)
-        return self.execute_query(sql_query, params)
+        result = self.execute_query(sql_query, params)
+        logger.info(f"[SQL_TOOL] Intent execution completed - Success: {result.success}")
+        return result
 
 
 # Global instance

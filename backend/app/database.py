@@ -28,9 +28,7 @@ class DatabaseManager:
                 settings.DATABASE_URL,
                 poolclass=NullPool,
                 echo=settings.DEBUG,
-                pool_pre_ping=True,
-                pool_size=10,
-                max_overflow=20
+                pool_pre_ping=True
             )
             self.session_factory = sessionmaker(
                 bind=self.engine,
@@ -60,7 +58,8 @@ class DatabaseManager:
         """Execute a raw SQL query and return results."""
         with self.get_session() as session:
             result = session.execute(text(query), params or {})
-            return [dict(row) for row in result]
+            # Convert Row objects to dictionaries
+            return [dict(row._mapping) for row in result]
     
     def health_check(self) -> bool:
         """Check database connectivity."""

@@ -2,8 +2,8 @@
 import logging
 from typing import Dict, List, Any, Optional
 from langchain_openai import ChatOpenAI
-from langchain.callbacks.base import BaseCallbackHandler
-from langchain.schema import HumanMessage, AIMessage, SystemMessage
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
 from app.config import settings
 from app.services.memory_service import MemoryService
@@ -103,64 +103,86 @@ class ChatAgent:
         results = {}
         
         try:
+            logger.info(f"[ORCHESTRATOR] Starting execution of {len(tools)} tools: {', '.join(tools)}")
+            
             for tool in tools:
+                logger.info(f"[ORCHESTRATOR] Executing tool: {tool}")
+                
                 if tool == "sql_tool":
                     # Generate and execute SQL query
+                    logger.debug(f"[ORCHESTRATOR] SQL tool - Intent: {intent}")
                     result = self.sql_tool.execute_for_intent(intent, query)
                     if result.success:
+                        logger.info(f"[ORCHESTRATOR] SQL tool succeeded - Retrieved data")
                         results["sql_data"] = result.data
                     else:
+                        logger.error(f"[ORCHESTRATOR] SQL tool failed: {result.error}")
                         results["sql_error"] = result.error
                 
                 elif tool == "schema_tool":
+                    logger.debug(f"[ORCHESTRATOR] Schema tool - Getting schema info")
                     result = self.schema_tool.get_schema_info()
                     if result.success:
+                        logger.info(f"[ORCHESTRATOR] Schema tool succeeded")
                         results["schema_info"] = result.data
+                    else:
+                        logger.error(f"[ORCHESTRATOR] Schema tool failed: {result.error}")
                 
                 elif tool == "analysis_tool":
                     if "pattern" in query.lower() or "behavior" in query.lower():
+                        logger.debug(f"[ORCHESTRATOR] Analysis tool - Running purchasing patterns")
                         result = self.analysis_tool.analyze_purchasing_patterns()
                     else:
+                        logger.debug(f"[ORCHESTRATOR] Analysis tool - Running department performance")
                         result = self.analysis_tool.analyze_department_performance()
                     
                     if result.success:
+                        logger.info(f"[ORCHESTRATOR] Analysis tool succeeded")
                         results["analysis"] = result.data
+                    else:
+                        logger.error(f"[ORCHESTRATOR] Analysis tool failed: {result.error}")
                 
                 elif tool == "recommendation_tool":
+                    logger.debug(f"[ORCHESTRATOR] Recommendation tool - Generating insights")
                     # Generate insights from retrieved data
                     if "sql_data" in results:
                         insights = self.recommendation_tool.generate_insights_from_data(
                             results["sql_data"], 
                             "top_products"
                         )
+                        logger.info(f"[ORCHESTRATOR] Generated {len(insights)} insights")
                         results["insights"] = [insight.dict() for insight in insights]
+                    else:
+                        logger.warning(f"[ORCHESTRATOR] No SQL data available for recommendations")
                 
                 elif tool == "semantic_search_tool":
+                    logger.debug(f"[ORCHESTRATOR] Semantic search tool - Processing query")
                     # Semantic search for products
                     # Detect if query is about similarity, categories, or general search
                     query_lower = query.lower()
                     
                     if "similar to" in query_lower or "like" in query_lower:
-                        # Extract product name
+                        logger.debug(f"[ORCHESTRATOR] Semantic search - Similarity mode")
                         result = self.semantic_search_tool.search_products_like(query, limit=10)
                     elif "in" in query_lower and ("category" in query_lower or "department" in query_lower):
-                        # Category-based search
-                        # Extract category from query
+                        logger.debug(f"[ORCHESTRATOR] Semantic search - Category mode")
                         result = self.semantic_search_tool.search_by_category(query, limit=10)
                     else:
-                        # General semantic search
+                        logger.debug(f"[ORCHESTRATOR] Semantic search - General mode")
                         result = self.semantic_search_tool.search_similar_products(query, limit=10)
                     
                     if result.success:
+                        logger.info(f"[ORCHESTRATOR] Semantic search succeeded")
                         results["semantic_results"] = result.data
                     else:
+                        logger.error(f"[ORCHESTRATOR] Semantic search failed: {result.error}")
                         results["semantic_error"] = result.error
             
-            logger.info(f"Tool execution completed, retrieved {len(results)} results")
+            logger.info(f"[ORCHESTRATOR] Tool execution completed - Retrieved {len(results)} result types: {list(results.keys())}")
             return results
             
         except Exception as e:
-            logger.error(f"Tool execution failed: {e}")
+            logger.error(f"[ORCHESTRATOR] Tool execution failed: {e}")
             return {"error": str(e)}
     
     def generate_response(self, query: str, context: Dict, history: List[Dict]) -> str:
@@ -239,30 +261,45 @@ Instructions:
     def process_query(self, query: str, session_id: str) -> Dict[str, Any]:
         """Process a user query end-to-end."""
         try:
-            logger.info(f"Processing query for session {session_id}: {query}")
+            logger.info(f"[QUERY_PROCESSOR] Starting query processing for session {session_id}")
+            logger.info(f"[QUERY_PROCESSOR] Query: {query}")
             
             # Get conversation history
+            logger.debug(f"[QUERY_PROCESSOR] Retrieving conversation history")
             history = self.memory_service.format_history_for_llm(session_id)
+            logger.debug(f"[QUERY_PROCESSOR] Retrieved {len(history)} history messages")
             
             # Step 1: Classify intent
+            logger.info(f"[QUERY_PROCESSOR] Step 1: Classifying intent...")
             intent = self.classify_intent(query)
+            logger.info(f"[QUERY_PROCESSOR] Intent classified as: {intent}")
             
             # Step 2: Select tools
+            logger.info(f"[QUERY_PROCESSOR] Step 2: Selecting tools...")
             tools = self.select_tools(query, intent)
+            logger.info(f"[QUERY_PROCESSOR] Selected tools: {tools}")
             
             # Step 3: Execute tools
+            logger.info(f"[QUERY_PROCESSOR] Step 3: Executing tools...")
             context = self.execute_tools(tools, query, intent)
+            logger.info(f"[QUERY_PROCESSOR] Tools executed - Context keys: {list(context.keys())}")
             
             # Step 4: Generate response
+            logger.info(f"[QUERY_PROCESSOR] Step 4: Generating response...")
             response = self.generate_response(query, context, history)
+            logger.info(f"[QUERY_PROCESSOR] Response generated (length: {len(response)} chars)")
             
             # Step 5: Update memory
+            logger.debug(f"[QUERY_PROCESSOR] Updating memory")
             self.memory_service.add_message(session_id, "user", query)
             self.memory_service.add_message(session_id, "assistant", response)
             
             # Step 6: Generate follow-up suggestions
+            logger.debug(f"[QUERY_PROCESSOR] Generating follow-up suggestions")
             suggestions = self.recommendation_tool.suggest_follow_up_questions(intent, query)
+            logger.info(f"[QUERY_PROCESSOR] Generated {len(suggestions)} suggestions")
             
+            logger.info(f"[QUERY_PROCESSOR] Query processing completed successfully")
             return {
                 "response": response,
                 "intent": intent,
@@ -272,7 +309,7 @@ Instructions:
             }
             
         except Exception as e:
-            logger.error(f"Query processing failed: {e}")
+            logger.error(f"[QUERY_PROCESSOR] Query processing failed: {e}", exc_info=True)
             return {
                 "response": f"I encountered an error: {str(e)}",
                 "error": True
